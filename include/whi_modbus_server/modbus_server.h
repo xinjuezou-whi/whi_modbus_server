@@ -92,10 +92,13 @@ namespace whi_modbus_server
         void onMsg(const whi_interfaces::msg::WhiModBus::SharedPtr Msg);
 
     protected:
-        int device_addr_{ 0x01 };
-	    std::string serial_port_;
-	    int baudrate_{ 9600 };
-        std::unique_ptr<serial::Serial> serial_inst_{ nullptr };
+        struct SerialPack
+        {
+            std::string serial_port_;
+            int baudrate_{ 9600 };
+            std::unique_ptr<serial::Serial> serial_inst_{ nullptr };
+        };
+        std::map<std::string, SerialPack> serials_map_;
         std::map<uint8_t, Data> read_map_;
         std::mutex mtx_;
         rclcpp::Service<whi_interfaces::srv::WhiSrvModBus>::SharedPtr service_{ nullptr};

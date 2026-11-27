@@ -53,13 +53,11 @@ namespace whi_modbus_server
         : rclcpp_lifecycle::LifecycleNode(NodeName, "", Options)
     {
         // params
-        declare_parameter("port", "/dev/ttyUSB0");
-        declare_parameter("baudrate", 9600);
-        declare_parameter("debug.print_debug_rw", false);
-        declare_parameter("debug.print_debug_restored", false);
-        declare_parameter("with_bond", true);
-        declare_parameter("heart_beat_period", 0.1);
-        declare_parameter("heart_beat_timeout", 4.0);
+        // declare_parameter("debug.print_debug_rw", false);
+        // declare_parameter("debug.print_debug_restored", false);
+        // declare_parameter("with_bond", true);
+        // declare_parameter("heart_beat_period", 0.1);
+        // declare_parameter("heart_beat_timeout", 4.0);
     }
 
     Modbus::~Modbus()
@@ -69,10 +67,13 @@ namespace whi_modbus_server
         {
             queue_thread_.join();
         }
-	    if (serial_inst_)
-	    {
-		    serial_inst_->close();
-	    }
+        for (auto& [key, item] : serials_map_)
+        {
+            if (item.serial_inst_)
+            {
+                item.serial_inst_->close();
+            }
+        }
     }
 
     void Modbus::createBond()
@@ -124,10 +125,13 @@ namespace whi_modbus_server
     {
         RCLCPP_INFO(get_logger(), "Deactivating");
 
-        if (serial_inst_)
-	    {
-		    serial_inst_->close();
-	    }
+        for (auto& [key, item] : serials_map_)
+        {
+            if (item.serial_inst_)
+            {
+                item.serial_inst_->close();
+            }
+        }
 
         destroyBond();
 
@@ -153,8 +157,6 @@ namespace whi_modbus_server
     void Modbus::init()
     {
         // params
-        serial_port_ = get_parameter("port").as_string();
-        baudrate_ = get_parameter("baudrate").as_int();
         print_debug_rw_ = get_parameter("debug.print_debug_rw").as_bool();
         print_debug_restored_ = get_parameter("debug.print_debug_restored").as_bool();
         with_bond_ = get_parameter("with_bond").as_bool();
@@ -163,26 +165,37 @@ namespace whi_modbus_server
             heart_beat_period_ = get_parameter("heart_beat_period").as_double();
             heart_beat_timeout_ = get_parameter("heart_beat_timeout").as_double();
         }
+        std::map<std::string, int> serialPack;
+        get_parameters("serials", serialPack);
 
         // serial
-	    try
-	    {
-		    serial_inst_ = std::make_unique<serial::Serial>(serial_port_, baudrate_, serial::Timeout::simpleTimeout(500));
-	    }
-	    catch (serial::IOException& e)
-	    {
-		    RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31" << "failed to open serial " <<
-                serial_port_ << "\033[0m");
-	    }
+        bool serialInited = false;
+        for (const auto& [key, value] : serialPack)
+        {
+            try
+            {
+                serials_map_[key] = SerialPack();
+                serials_map_.at(key).serial_port_ = key;
+                serials_map_.at(key).baudrate_ = value;
+                serials_map_.at(key).serial_inst_ = std::make_unique<serial::Serial>(key, value, serial::Timeout::simpleTimeout(500));
 
-        if (serial_inst_)
+                serialInited = true;
+            }
+            catch (serial::IOException& e)
+            {
+                RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31" << "failed to open serial " <<
+                    key << " with baudrate " << value << "\033[0m");
+            }
+        }
+
+        if (serialInited)
         {
             async_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant);
 
             rclcpp::ServicesQoS qosProfile;
             qosProfile.keep_last(10);
             service_ = create_service<whi_interfaces::srv::WhiSrvModBus>("modbus_request", 
-                std::bind(&Modbus::onService, this, std::placeholders::_1, std::placeholders::_2), qosProfile, async_callback_group_);
+                std::bind(&Modbus::onService, this, std::placeholders::_1, std::placeholders::_2), qosProfile.get_rmw_qos_profile(), async_callback_group_);
 
             rclcpp::SubscriptionOptions subOptions;
             subOptions.callback_group = async_callback_group_;
@@ -222,7 +235,11 @@ namespace whi_modbus_server
                 data.push_back(crc);
                 data.push_back(uint8_t(crc >> 8));
             }
-            serial_inst_->write(data.data(), data.size());
+
+            for (auto& [key, item] : serials_map_)
+            {
+                item.serial_inst_->write(data.data(), data.size());
+            }
 
             if (print_debug_rw_)
             {
@@ -255,76 +272,79 @@ namespace whi_modbus_server
         {
             std::this_thread::sleep_for(std::chrono::milliseconds(DurationMs));
 
-            do
+            for (auto& [key, item] : serials_map_)
             {
-                size_t count = serial_inst_->available();
-                if (count > 0)
+                do
                 {
-                    unsigned char rbuff[count];
-                    size_t readNum = serial_inst_->read(rbuff, count);
-                    if (readNum > 1)
+                    size_t count = item.serial_inst_->available();
+                    if (count > 0)
                     {
-                        if (auto search = read_map_.find(rbuff[0]); search != read_map_.end())
+                        unsigned char rbuff[count];
+                        size_t readNum = item.serial_inst_->read(rbuff, count);
+                        if (readNum > 1)
                         {
-                            if (auto search_pack = search->second.pack_map_.find(rbuff[1]); search_pack != search->second.pack_map_.end())
+                            if (auto search = read_map_.find(rbuff[0]); search != read_map_.end())
                             {
-                                std::lock_guard<std::mutex> lock(search_pack->second->mtx_);
-                                search_pack->second->data_ = std::vector<uint8_t>(rbuff, rbuff + readNum);
-                                if (search_pack->second->data_.size() > 4)
+                                if (auto search_pack = search->second.pack_map_.find(rbuff[1]); search_pack != search->second.pack_map_.end())
                                 {
-                                    search_pack->second->read_time_ = rclcpp::Clock().now();
-                                    search_pack->second->ready_ = true;
-                                    search_pack->second->cv_.notify_all();
+                                    std::lock_guard<std::mutex> lock(search_pack->second->mtx_);
+                                    search_pack->second->data_ = std::vector<uint8_t>(rbuff, rbuff + readNum);
+                                    if (search_pack->second->data_.size() > 4)
+                                    {
+                                        search_pack->second->read_time_ = rclcpp::Clock().now();
+                                        search_pack->second->ready_ = true;
+                                        search_pack->second->cv_.notify_all();
+                                    }
+                                    else
+                                    {
+                                        restore = search_pack->second.get();
+                                        continue;
+                                    }
                                 }
-                                else
+                            }
+                            else
+                            {
+                                if (restore)
                                 {
-                                    restore = search_pack->second.get();
-                                    continue;
+                                    // simple restore mechanism
+                                    std::lock_guard<std::mutex> lock(restore->mtx_);
+                                    restore->data_.insert(restore->data_.end(), rbuff, rbuff + readNum);
+                                    restore->read_time_ = rclcpp::Clock().now();
+                                    restore->ready_ = true;
+                                    restore->cv_.notify_all();
+
+                                    if (print_debug_restored_)
+                                    {
+                                        std::cout << "restored data:";
+                                        for (const auto& it : restore->data_)
+                                        {
+                                            std::cout << std::hex << int(it) << ",";
+                                        }
+                                        std::cout << std::endl;
+                                    }
+                                    restore = nullptr;
                                 }
+                            }
+
+                            if (print_debug_rw_)
+                            {
+                                std::cout << "read device addr: " << int(rbuff[0]) << ", func: " << int(rbuff[1]) << ", data: ";
+                                for (size_t i = 0; i < readNum - 2; ++i)
+                                {
+                                    std::cout << std::hex << int(rbuff[i + 2]) << ",";
+                                }
+                                std::cout << std::endl;
                             }
                         }
                         else
                         {
-                            if (restore)
-                            {
-                                // simple restore mechanism
-                                std::lock_guard<std::mutex> lock(restore->mtx_);
-                                restore->data_.insert(restore->data_.end(), rbuff, rbuff + readNum);
-                                restore->read_time_ = rclcpp::Clock().now();
-                                restore->ready_ = true;
-                                restore->cv_.notify_all();
-
-                                if (print_debug_restored_)
-                                {
-                                    std::cout << "restored data:";
-                                    for (const auto& it : restore->data_)
-                                    {
-                                        std::cout << std::hex << int(it) << ",";
-                                    }
-                                    std::cout << std::endl;
-                                }
-                                restore = nullptr;
-                            }
-                        }
-
-                        if (print_debug_rw_)
-                        {
-                            std::cout << "read device addr: " << int(rbuff[0]) << ", func: " << int(rbuff[1]) << ", data: ";
-                            for (size_t i = 0; i < readNum - 2; ++i)
-                            {
-                                std::cout << std::hex << int(rbuff[i + 2]) << ",";
-                            }
-                            std::cout << std::endl;
+                            item.serial_inst_->flush();
                         }
                     }
-                    else
-                    {
-                        serial_inst_->flush();
-                    }
-                }
 
-                std::this_thread::sleep_for(std::chrono::milliseconds(DurationMs));
-            } while (restore);
+                    std::this_thread::sleep_for(std::chrono::milliseconds(DurationMs));
+                } while (restore);
+            }
         }
     }
 

@@ -32,7 +32,7 @@ void signalHandler(int Signal)
 int main(int argc, char** argv)
 {
 	/// node version and copyright announcement
-	std::cout << "\nWHI ModBUS server VERSION 00.02.4" << std::endl;
+	std::cout << "\nWHI ModBUS server VERSION 00.02.5" << std::endl;
 	std::cout << "Copyright © 2026 Wheel Hub Intelligent Co.,Ltd. All rights reserved\n" << std::endl;
 
 	/// ros infrastructure
@@ -40,7 +40,8 @@ int main(int argc, char** argv)
 
 	/// node logic
     const std::string nodeName("whi_modbus_server");
-	auto instance = std::make_shared<whi_modbus_server::Modbus>(nodeName);
+	auto instance = std::make_shared<whi_modbus_server::Modbus>(nodeName,
+		rclcpp::NodeOptions().allow_undeclared_parameters(true).automatically_declare_parameters_from_overrides(true));
 
 	// override the default ros sigint handler, with this override the shutdown will be gracefull
     // NOTE: this must be set after the NodeHandle is created
