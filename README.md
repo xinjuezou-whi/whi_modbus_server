@@ -31,7 +31,13 @@ ros2 service call /modbus_request whi_interfaces/srv/WhiSrvModBus "{instance: {d
 ## Configuration
 
 ```
-frequency: 20.0 # hz
-port: /dev/ttyUART_485_1
-baudrate: 115200
+whi_modbus_server:
+  ros__parameters:
+    serials: { '/dev/ttyUART_485_1': 115200, '/dev/ttyUART_485_2': 115200 }
+    with_bond: true
+    heart_beat_period: 0.1
+    heart_beat_timeout: 4.0
+    debug:
+      print_debug_rw: false
+      print_debug_restored: false
 ```
