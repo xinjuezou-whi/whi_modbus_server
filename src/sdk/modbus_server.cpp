@@ -195,7 +195,7 @@ namespace whi_modbus_server
             rclcpp::ServicesQoS qosProfile;
             qosProfile.keep_last(10);
             service_ = create_service<whi_interfaces::srv::WhiSrvModBus>("modbus_request", 
-                std::bind(&Modbus::onService, this, std::placeholders::_1, std::placeholders::_2), qosProfile.get_rmw_qos_profile(), async_callback_group_);
+                std::bind(&Modbus::onService, this, std::placeholders::_1, std::placeholders::_2), qosProfile, async_callback_group_);
 
             rclcpp::SubscriptionOptions subOptions;
             subOptions.callback_group = async_callback_group_;
