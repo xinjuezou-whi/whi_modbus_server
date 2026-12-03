@@ -183,8 +183,10 @@ namespace whi_modbus_server
             }
             catch (serial::IOException& e)
             {
-                RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31" << "failed to open serial " <<
-                    key << " with baudrate " << value << "\033[0m");
+                serialInited = false;
+
+                RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31m" << "failed to open serial " <<
+                    key << " with baudrate " << value << ", error: " << e.what() << "\033[0m");
             }
         }
 
@@ -253,13 +255,13 @@ namespace whi_modbus_server
         }
         catch (const serial::IOException& e) 
         {
-		    RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31" << "ModBUS IO Exception: " <<
-                e.what() << "\033[0m");
+		    RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31m" << "ModBUS IO Exception: " <<
+                ", error: " << e.what() << "\033[0m");
         }
         catch (const serial::SerialException& e) 
         {
-		    RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31" << "ModBUS Serial Exception: " <<
-                e.what() << "\033[0m");
+		    RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31m" << "ModBUS Serial Exception: " <<
+                ", error: " << e.what() << "\033[0m");
         }
     }
 
