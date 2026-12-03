@@ -174,17 +174,17 @@ namespace whi_modbus_server
         {
             try
             {
+                auto serialInstance = std::make_unique<serial::Serial>(key, value, serial::Timeout::simpleTimeout(500));
+
                 serials_map_[key] = SerialPack();
                 serials_map_.at(key).serial_port_ = key;
                 serials_map_.at(key).baudrate_ = value;
-                serials_map_.at(key).serial_inst_ = std::make_unique<serial::Serial>(key, value, serial::Timeout::simpleTimeout(500));
+                serials_map_.at(key).serial_inst_ = std::move(serialInstance);
 
                 serialInited = true;
             }
             catch (serial::IOException& e)
             {
-                serialInited = false;
-
                 RCLCPP_FATAL_STREAM(get_logger(), "\033[1;31m" << "failed to open serial " <<
                     key << " with baudrate " << value << ", error: " << e.what() << "\033[0m");
             }
